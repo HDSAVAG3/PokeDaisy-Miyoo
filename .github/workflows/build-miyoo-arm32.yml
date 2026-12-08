@@ -28,10 +28,39 @@ jobs:
           tar -xzf miyoo-toolchain.tar.gz \
             -C "$GITHUB_WORKSPACE/toolchain"
 
-          find "$GITHUB_WORKSPACE/toolchain" \
-            -name arm-linux-gnueabihf-gcc
+      - name: Locate Miyoo system libraries
+        run: |
+          SYSROOT=$(find "$GITHUB_WORKSPACE/toolchain" \
+            -type d -name sysroot -print -quit)
 
-      - name: Configure Miyoo compiler
+          if [ -z "$SYSROOT" ]; then
+            echo "Miyoo sysroot not found"
+            exit 1
+          fi
+
+          echo "SYSROOT=$SYSROOT" >> "$GITHUB_ENV"
+
+          echo "===== MIYOO SYSROOT ====="
+          echo "$SYSROOT"
+
+          echo "===== SYSROOT DIRECTORIES ====="
+          find "$SYSROOT" -maxdepth 4 -type d
+
+          echo "===== IMPORTANT LIBRARIES ====="
+          find "$SYSROOT" -type f \
+            \( -name "libc.so*" \
+            -o -name "libm.so*" \
+            -o -name "ld-linux*.so*" \
+            -o -name "libgcc_s.so*" \)
+
+          echo "===== LIBRARY LINKS ====="
+          find "$SYSROOT" -type l -ls
+
+          echo "===== SYSROOT LIBRARY FOLDERS ====="
+          ls -la "$SYSROOT/lib" || true
+          ls -la "$SYSROOT/usr/lib" || true
+
+      - name: Inspect Miyoo compiler
         run: |
           GCC=$(find "$GITHUB_WORKSPACE/toolchain" \
             -name arm-linux-gnueabihf-gcc \
@@ -42,30 +71,28 @@ jobs:
             exit 1
           fi
 
-          TOOLBIN=$(dirname "$GCC")
-
-          echo "TOOLBIN=$TOOLBIN" >> "$GITHUB_ENV"
-          echo "$TOOLBIN" >> "$GITHUB_PATH"
-
-          echo "Compiler:"
+          echo "===== COMPILER VERSION ====="
           "$GCC" --version
 
-          echo "Compiler sysroot:"
+          echo "===== COMPILER SYSROOT ====="
           "$GCC" -print-sysroot
 
-          echo "===== SEARCHING FOR MIYOO SYSROOT ====="
-          find "$GITHUB_WORKSPACE/toolchain" -type d -name sysroot
-
-          echo "===== TOOLCHAIN DIRECTORIES ====="
-          find "$GITHUB_WORKSPACE/toolchain" -maxdepth 3 -type d
+          echo "===== COMPILER SEARCH PATHS ====="
+          "$GCC" -print-search-dirs
 
       - name: Download PokeDaisy
         run: |
           git clone --depth 1 --recurse-submodules \
             https://gitlab.com/pokedaisy/pokedaisy.git upstream
 
-      - name: Create Miyoo CMake toolchain
+      - name: Configure PokeDaisy
         run: |
+          GCC=$(find "$GITHUB_WORKSPACE/toolchain" \
+            -name arm-linux-gnueabihf-gcc \
+            -type f -print -quit)
+
+          TOOLBIN=$(dirname "$GCC")
+
           cat > miyoo-arm32.cmake <<EOF
           set(CMAKE_SYSTEM_NAME Linux)
           set(CMAKE_SYSTEM_PROCESSOR armv7l)
@@ -82,8 +109,6 @@ jobs:
           set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
           EOF
 
-      - name: Configure PokeDaisy
-        run: |
           cmake -S upstream/libretro/armgba \
             -B build \
             -G Ninja \
@@ -95,39 +120,3 @@ jobs:
           cmake --build build \
             --target pokedaisy_gba_libretro \
             --parallel 2
-
-      - name: Verify compatibility
-        run: |
-          CORE=$(find build \
-            -name "pokedaisy_gba_libretro.so" \
-            -print -quit)
-
-          test -n "$CORE"
-
-          file "$CORE"
-
-          readelf -h "$CORE"
-          readelf -A "$CORE"
-          readelf -d "$CORE" | grep NEEDED || true
-
-          echo "===== GLIBC REQUIREMENTS ====="
-          readelf --version-info "$CORE"
-
-          mkdir -p release
-
-          cp "$CORE" release/
-
-          echo "PokeDaisy Miyoo ARM32 build" > release/README.txt
-          echo "Built using Miyoo toolchain." >> release/README.txt
-          echo "Based on PokeDaisy by Lidor Itzhari - https://pokedaisy.com" >> release/README.txt
-
-      - name: Package core
-        run: |
-          cd release
-          zip -r ../PokeDaisy-Miyoo-ARM32.zip .
-
-      - name: Upload core
-        uses: actions/upload-artifact@v4
-        with:
-          name: PokeDaisy-Miyoo-ARM32
-          path: PokeDaisy-Miyoo-ARM32.zip
