@@ -16,9 +16,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y \
             git cmake ninja-build \
-            binutils file wget tar zip
+            binutils file wget tar zip \
+            gcc-arm-linux-gnueabihf \
+            g++-arm-linux-gnueabihf
 
-      - name: Download Miyoo toolchain
+      - name: Download Miyoo system libraries
         run: |
           wget -O miyoo-toolchain.tar.gz \
             https://github.com/steward-fu/website/releases/download/miyoo-mini/mini_toolchain-v1.0.tar.gz
@@ -28,87 +30,52 @@ jobs:
           tar -xzf miyoo-toolchain.tar.gz \
             -C "$GITHUB_WORKSPACE/toolchain"
 
-      - name: Locate Miyoo system libraries
-        run: |
-          SYSROOT=$(find "$GITHUB_WORKSPACE/toolchain" \
-            -type d -name sysroot -print -quit)
+          SYSROOT="$GITHUB_WORKSPACE/toolchain/mini/arm-buildroot-linux-gnueabihf/sysroot"
 
-          if [ -z "$SYSROOT" ]; then
-            echo "Miyoo sysroot not found"
-            exit 1
-          fi
+          test -f "$SYSROOT/lib/libc-2.28.so"
 
           echo "SYSROOT=$SYSROOT" >> "$GITHUB_ENV"
 
-          echo "===== MIYOO SYSROOT ====="
-          echo "$SYSROOT"
-
-          echo "===== SYSROOT DIRECTORIES ====="
-          find "$SYSROOT" -maxdepth 4 -type d
-
-          echo "===== IMPORTANT LIBRARIES ====="
-          find "$SYSROOT" -type f \
-            \( -name "libc.so*" \
-            -o -name "libm.so*" \
-            -o -name "ld-linux*.so*" \
-            -o -name "libgcc_s.so*" \)
-
-          echo "===== LIBRARY LINKS ====="
-          find "$SYSROOT" -type l -ls
-
-          echo "===== SYSROOT LIBRARY FOLDERS ====="
-          ls -la "$SYSROOT/lib" || true
-          ls -la "$SYSROOT/usr/lib" || true
-
-      - name: Inspect Miyoo compiler
+      - name: Check new compiler
         run: |
-          GCC=$(find "$GITHUB_WORKSPACE/toolchain" \
-            -name arm-linux-gnueabihf-gcc \
-            -type f -print -quit)
+          arm-linux-gnueabihf-gcc --version
 
-          if [ -z "$GCC" ]; then
-            echo "Miyoo GCC compiler not found"
-            exit 1
-          fi
+          echo "===== MIYOO GLIBC ====="
+          ls -l "$SYSROOT/lib/libc.so.6"
 
-          echo "===== COMPILER VERSION ====="
-          "$GCC" --version
-
-          echo "===== COMPILER SYSROOT ====="
-          "$GCC" -print-sysroot
-
-          echo "===== COMPILER SEARCH PATHS ====="
-          "$GCC" -print-search-dirs
+          echo "===== COMPILER TARGET ====="
+          arm-linux-gnueabihf-gcc -dumpmachine
 
       - name: Download PokeDaisy
         run: |
           git clone --depth 1 --recurse-submodules \
             https://gitlab.com/pokedaisy/pokedaisy.git upstream
 
-      - name: Configure PokeDaisy
+      - name: Create Miyoo cross compiler configuration
         run: |
-          GCC=$(find "$GITHUB_WORKSPACE/toolchain" \
-            -name arm-linux-gnueabihf-gcc \
-            -type f -print -quit)
-
-          TOOLBIN=$(dirname "$GCC")
-
           cat > miyoo-arm32.cmake <<EOF
           set(CMAKE_SYSTEM_NAME Linux)
           set(CMAKE_SYSTEM_PROCESSOR armv7l)
 
-          set(CMAKE_C_COMPILER "$TOOLBIN/arm-linux-gnueabihf-gcc")
-          set(CMAKE_CXX_COMPILER "$TOOLBIN/arm-linux-gnueabihf-g++")
+          set(CMAKE_C_COMPILER arm-linux-gnueabihf-gcc)
+          set(CMAKE_CXX_COMPILER arm-linux-gnueabihf-g++)
+
+          set(CMAKE_SYSROOT "$SYSROOT")
 
           set(CMAKE_C_FLAGS_INIT "-march=armv7-a -mfpu=neon -mfloat-abi=hard")
           set(CMAKE_CXX_FLAGS_INIT "-march=armv7-a -mfpu=neon -mfloat-abi=hard")
 
+          set(CMAKE_SHARED_LINKER_FLAGS_INIT "-L$SYSROOT/lib -L$SYSROOT/usr/lib -Wl,-rpath-link,$SYSROOT/lib -Wl,-rpath-link,$SYSROOT/usr/lib")
+
+          set(CMAKE_FIND_ROOT_PATH "$SYSROOT")
           set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
           set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
           set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
           set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
           EOF
 
+      - name: Configure PokeDaisy
+        run: |
           cmake -S upstream/libretro/armgba \
             -B build \
             -G Ninja \
@@ -120,3 +87,43 @@ jobs:
           cmake --build build \
             --target pokedaisy_gba_libretro \
             --parallel 2
+
+      - name: Verify core
+        run: |
+          CORE=$(find build \
+            -name "pokedaisy_gba_libretro.so" \
+            -print -quit)
+
+          test -n "$CORE"
+
+          echo "===== FILE TYPE ====="
+          file "$CORE"
+
+          echo "===== ARM ARCHITECTURE ====="
+          readelf -h "$CORE"
+          readelf -A "$CORE"
+
+          echo "===== LINKED LIBRARIES ====="
+          readelf -d "$CORE" | grep NEEDED || true
+
+          echo "===== GLIBC VERSION REQUIREMENTS ====="
+          readelf --version-info "$CORE"
+
+          mkdir -p release
+
+          cp "$CORE" release/
+
+          echo "PokeDaisy Miyoo ARM32" > release/README.txt
+          echo "Target: Miyoo Mini Plus / OnionOS" >> release/README.txt
+          echo "Miyoo GLIBC 2.28 sysroot" >> release/README.txt
+
+      - name: Package core
+        run: |
+          cd release
+          zip -r ../PokeDaisy-Miyoo-ARM32.zip .
+
+      - name: Upload core
+        uses: actions/upload-artifact@v4
+        with:
+          name: PokeDaisy-Miyoo-ARM32
+          path: PokeDaisy-Miyoo-ARM32.zip
