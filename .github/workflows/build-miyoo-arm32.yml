@@ -53,6 +53,12 @@ jobs:
           echo "Compiler sysroot:"
           "$GCC" -print-sysroot
 
+          echo "===== SEARCHING FOR MIYOO SYSROOT ====="
+          find "$GITHUB_WORKSPACE/toolchain" -type d -name sysroot
+
+          echo "===== TOOLCHAIN DIRECTORIES ====="
+          find "$GITHUB_WORKSPACE/toolchain" -maxdepth 3 -type d
+
       - name: Download PokeDaisy
         run: |
           git clone --depth 1 --recurse-submodules \
@@ -105,7 +111,6 @@ jobs:
           readelf -d "$CORE" | grep NEEDED || true
 
           echo "===== GLIBC REQUIREMENTS ====="
-
           readelf --version-info "$CORE"
 
           mkdir -p release
