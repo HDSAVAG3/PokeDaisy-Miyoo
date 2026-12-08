@@ -36,22 +36,20 @@ jobs:
 
           echo "SYSROOT=$SYSROOT" >> "$GITHUB_ENV"
 
-      - name: Check new compiler
+      - name: Check compiler
         run: |
           arm-linux-gnueabihf-gcc --version
+          arm-linux-gnueabihf-gcc -dumpmachine
 
           echo "===== MIYOO GLIBC ====="
           ls -l "$SYSROOT/lib/libc.so.6"
-
-          echo "===== COMPILER TARGET ====="
-          arm-linux-gnueabihf-gcc -dumpmachine
 
       - name: Download PokeDaisy
         run: |
           git clone --depth 1 --recurse-submodules \
             https://gitlab.com/pokedaisy/pokedaisy.git upstream
 
-      - name: Create Miyoo cross compiler configuration
+      - name: Create Miyoo compiler configuration
         run: |
           cat > miyoo-arm32.cmake <<EOF
           set(CMAKE_SYSTEM_NAME Linux)
@@ -62,10 +60,10 @@ jobs:
 
           set(CMAKE_SYSROOT "$SYSROOT")
 
-          set(CMAKE_C_FLAGS_INIT "-march=armv7-a -mfpu=neon -mfloat-abi=hard")
-          set(CMAKE_CXX_FLAGS_INIT "-march=armv7-a -mfpu=neon -mfloat-abi=hard")
+          set(CMAKE_C_FLAGS_INIT "-march=armv7-a -mfpu=neon -mfloat-abi=hard -pthread")
+          set(CMAKE_CXX_FLAGS_INIT "-march=armv7-a -mfpu=neon -mfloat-abi=hard -pthread")
 
-          set(CMAKE_SHARED_LINKER_FLAGS_INIT "-L$SYSROOT/lib -L$SYSROOT/usr/lib -Wl,-rpath-link,$SYSROOT/lib -Wl,-rpath-link,$SYSROOT/usr/lib")
+          set(CMAKE_SHARED_LINKER_FLAGS_INIT "-pthread -L$SYSROOT/lib -L$SYSROOT/usr/lib -Wl,-rpath-link,$SYSROOT/lib -Wl,-rpath-link,$SYSROOT/usr/lib")
 
           set(CMAKE_FIND_ROOT_PATH "$SYSROOT")
           set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
@@ -106,16 +104,15 @@ jobs:
           echo "===== LINKED LIBRARIES ====="
           readelf -d "$CORE" | grep NEEDED || true
 
-          echo "===== GLIBC VERSION REQUIREMENTS ====="
+          echo "===== GLIBC REQUIREMENTS ====="
           readelf --version-info "$CORE"
 
           mkdir -p release
-
           cp "$CORE" release/
 
           echo "PokeDaisy Miyoo ARM32" > release/README.txt
           echo "Target: Miyoo Mini Plus / OnionOS" >> release/README.txt
-          echo "Miyoo GLIBC 2.28 sysroot" >> release/README.txt
+          echo "Built with Miyoo GLIBC 2.28 sysroot" >> release/README.txt
 
       - name: Package core
         run: |
