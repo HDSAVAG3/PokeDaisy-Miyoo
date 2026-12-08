@@ -66,6 +66,8 @@ jobs:
 
           file "$CORE"
           arm-linux-gnueabihf-readelf -h "$CORE"
+          arm-linux-gnueabihf-readelf -A "$CORE"
+          arm-linux-gnueabihf-readelf -d "$CORE" | grep NEEDED || true
 
           mkdir -p release
           cp "$CORE" release/
