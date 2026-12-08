@@ -1,0 +1,46 @@
+name: Inspect PokeDaisy GBA Core
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/inspect-armgba.yml"
+
+jobs:
+  inspect:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Download PokeDaisy source
+        run: |
+          git clone --depth 1 https://gitlab.com/pokedaisy/pokedaisy.git upstream
+
+      - name: Inspect GBA build configuration
+        run: |
+          mkdir -p report
+          {
+            echo "=== SOURCE REVISION ==="
+            git -C upstream rev-parse HEAD
+
+            echo "=== ARM GBA CMAKE ==="
+            sed -n '1,260p' upstream/libretro/armgba/CMakeLists.txt
+
+            echo "=== LIBRETRO CMAKE ==="
+            sed -n '1,260p' upstream/libretro/CMakeLists.txt
+
+            echo "=== TOP LEVEL MAKEFILE ==="
+            sed -n '1,220p' upstream/Makefile
+
+            echo "=== ARM GBA FILES ==="
+            find upstream/libretro/armgba -maxdepth 3 -type f | sort
+
+            echo "=== BUILD REFERENCES ==="
+            grep -RniE 'armgba|libretro|CMAKE|armv7|aarch32|aarch64' upstream/libretro/armgba upstream/Makefile | head -240 || true
+          } > report/armgba-build-inspection.txt
+
+          cat report/armgba-build-inspection.txt
+
+      - name: Upload report
+        uses: actions/upload-artifact@v4
+        with:
+          name: PokeDaisy-ARMGBA-Build-Inspection
+          path: report/armgba-build-inspection.txt
