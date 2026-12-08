@@ -1,0 +1,37 @@
+name: Inspect PokeDaisy Source
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+jobs:
+  inspect:
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Download official PokeDaisy source
+        run: |
+          git clone --depth 1 https://gitlab.com/pokedaisy/pokedaisy.git upstream
+
+      - name: Collect build instructions
+        run: |
+          mkdir -p report
+
+          cp upstream/docs/DEVELOPMENT.md report/ || true
+          cp upstream/linux/README.md report/ || true
+
+          echo "SOURCE FILES"
+          find upstream -maxdepth 3 \
+            \( -name "Makefile" -o -name "CMakeLists.txt" \)
+
+          echo "BUILD INSTRUCTIONS"
+          cat report/DEVELOPMENT.md || true
+          cat report/README.md || true
+
+      - name: Upload build instructions
+        uses: actions/upload-artifact@v4
+        with:
+          name: PokeDaisy-Build-Instructions
+          path: report/
