@@ -1,0 +1,64 @@
+name: Build PokeDaisy for Miyoo Mini Plus
+
+on:
+workflow_dispatch:
+push:
+branches:
+- main
+
+jobs:
+build:
+name: Build Miyoo Mini Plus Core
+runs-on: ubuntu-22.04
+
+steps:
+  - name: Checkout repository
+    uses: actions/checkout@v4
+    with:
+      submodules: recursive
+  - name: Install build dependencies
+    run: |
+      sudo apt-get update
+      sudo apt-get install -y \
+        build-essential \
+        cmake \
+        ninja-build \
+        git \
+        wget \
+        curl \
+        zip \
+        pkg-config
+  - name: Show build environment
+    run: |
+      echo "Starting PokeDaisy Miyoo Mini Plus build"
+      uname -a
+      gcc --version
+  - name: Build project
+    run: |
+      if [ -f Makefile ]; then
+        make -j2
+      elif [ -f CMakeLists.txt ]; then
+        cmake -S . -B build -G Ninja
+        cmake --build build --parallel 2
+      else
+        echo "No Makefile or CMakeLists.txt found."
+        echo "Upstream PokeDaisy source and build instructions must be added."
+        exit 1
+      fi
+  - name: Package build
+    run: |
+      mkdir -p release
+      find . -type f \( -name "*.so" -o -name "*.dll" \) \
+        -not -path "./release/*" \
+        -exec cp {} release/ \;
+      if [ -z "$(ls -A release)" ]; then
+        echo "No compiled core found."
+        exit 1
+      fi
+      cd release
+      zip -r ../PokeDaisy-Miyoo-Plus.zip .
+  - name: Upload build artifact
+    uses: actions/upload-artifact@v4
+    with:
+      name: PokeDaisy-Miyoo-Plus
+      path: PokeDaisy-Miyoo-Plus.zip
